@@ -151,9 +151,14 @@ def main() -> None:
     for v in archivio.values():
         if v["ultimo"] < soglia:
             continue
+        # sparito dal portale in un giro andato a buon fine: non è più disponibile.
+        # Se il portale era bloccato o ha saltato pagine si aspetta fino a GIORNI_SPARITO.
+        e = esiti.get(v["a"]["fonte"], {})
+        if v["ultimo"] != ora and not e.get("bloccata") and not e.get("saltate"):
+            continue
         a = dict(v["a"])
         a["primo_visto"], a["ultimo_visto"] = v["primo"], v["ultimo"]
-        a["online"] = v["ultimo"] == ora or esiti.get(a["fonte"], {}).get("bloccata", False)
+        a["online"] = v["ultimo"] == ora or bool(e.get("bloccata"))
         vivi.append(a)
 
     geo.geocodifica_comuni(vivi)
@@ -195,7 +200,7 @@ def main() -> None:
     # via gli annunci di oltre due settimane: data di pubblicazione se il portale
     # la dà, altrimenti il primo giro in cui il radar li ha visti
     vecchio = (adesso - timedelta(days=config.GIORNI_MAX)).isoformat()
-    n = len(uniti)
+    n = len(uniti); doppioni = len(tenuti) - n
     uniti = [a for a in uniti if (a.get("pubblicato") or a["primo_visto"]) >= vecchio]
     if n - len(uniti):
         esclusi["più vecchio di 2 settimane"] = n - len(uniti)
@@ -212,14 +217,14 @@ def main() -> None:
         "criteri": {"prezzo_max": config.PREZZO_MAX, "mq_min": config.MQ_MIN,
                     "locali": sorted(config.LOCALI_AMMESSI), "minuti_max": config.MINUTI_MAX},
         "fonti": esiti, "esclusi": dict(esclusi.most_common()),
-        "doppioni_uniti": len(tenuti) - len(uniti), "annunci": uniti,
+        "doppioni_uniti": doppioni, "annunci": uniti,
         "statistiche": statistiche.calcola(archivio, ora),
     }
     (config.DATI / "ultimo.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     config.DOCS.mkdir(exist_ok=True)
     (config.DOCS / "dati.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
     log.info("pubblicabili %d (doppioni uniti %d), esclusi %s", len(uniti),
-             len(tenuti) - len(uniti), dict(esclusi))
+             doppioni, dict(esclusi))
 
     if not args.senza_raccolta:
         try:
